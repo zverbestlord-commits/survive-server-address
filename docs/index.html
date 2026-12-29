@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Виживи, якщо зможеш · Android</title>
+<style>body{margin:0;display:grid;place-items:center;min-height:100svh;background:radial-gradient(ellipse,#45251b,#100d12);color:#f9e7cb;font:18px/1.5 system-ui;text-align:center}main{margin:1em;padding:1.5em;border:2px solid #a77942;border-radius:16px;background:#211619;max-width:26em}h1{font: bold 2em Georgia;color:#ffd78f}a,button{display:inline-block;padding:.7em 1em;background:#f7ce85;color:#251911;font:inherit;font-weight:bold;border:0;border-radius:8px;text-decoration:none}[hidden]{display:none}small{display:block;margin-top:1.4em}</style>
+<main><strong>ANDROID · APK</strong><h1>Виживи, якщо зможеш</h1><p id="msg">Шукаємо сервер гри…</p><a id="file" hidden>Завантажити APK</a> <button id="retry" hidden>Повторити</button><small>Якщо Pinggy запитає підтвердження, натисни «Enter site». Відкрий завантажений APK і вибери «Оновити».</small></main>
+<script>
+const bytes=s=>Uint8Array.from(atob(s),v=>v.charCodeAt(0));
+const msg=document.querySelector('#msg'),file=document.querySelector('#file'),retry=document.querySelector('#retry');
+let timer;
+async function findServer(){
+ clearTimeout(timer);retry.hidden=file.hidden=true;
+ const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),10000);
+ try{
+ const r=await fetch('https://raw.githubusercontent.com/zverbestlord-commits/survive-server-address/main/address.json?v='+Date.now(),{cache:'no-store',signal:ctrl.signal});
+ if(!r.ok)throw Error();
+ const doc=await r.json(),data=bytes(doc.data);
+ const key=await crypto.subtle.importKey('spki',bytes('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAjgoRXSAWww2MBHOqoh1B+fKvIirH/2ZOJl6NkoCl2PossdvE+6sRTD3umUgX6VI+Q92CndDmUwi2RKv+dIhL6nv5Rk/wqzCXnREPyNDZq9O12B5ZIclgNIwAVUC3ofwkrj63Cbu6YgcXq1Fefrw5/kdGSvQl8EMQiR3qvAQkaWduHHzAs6y0HFqMKqxSFdmyUj/drfu05m4ba+a6wP38odaPVRIpg1eFUPBIIjSfmgTNd/ldTmRPaDwXE+mIoVSBXfmUZpughkFahjbyoBBKHg/xGAJ/BIzlPguFlFSzwZRFMWUwqyba8vCXkj4kLnBR2bbd3C2NWgCp3Ay2WVIqYFqTFvB0PrxOqK4bstHbSVXego9O6ovun79FlKrgnfOlkHa6owyZtrnw7fLr+DVmUUcGGnGUa/7LSLsnL4rTi3QHgVIkbE3TlHQIE6lIGt6Wk5mQP3D4FnQV4yNkn3v+dFld/yowYWYtz0yoZxMRkYbkgggwAaECnOZur7TeVkGdAgMBAAE='),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+ if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(doc.signature),data))throw Error();
+ const {kind,url,issued}=JSON.parse(new TextDecoder().decode(data)),age=Date.now()/1000-issued;
+ if(kind!=='survive-address-v1'||!Number.isSafeInteger(issued)||age< -600||age>172800||!/^https:\/\/[a-z0-9-]+\.(free\.pinggy\.net|run\.pinggy-free\.link|trycloudflare\.com)$/.test(url))throw Error();
+ file.href=url+'/android/latest.apk';file.hidden=false;retry.hidden=false;
+ msg.textContent='Відкриваємо завантаження. Якщо воно не почалося, натисни кнопку.';
+ location.replace(file.href);
+ }catch(e){msg.textContent='Не вдалося підтвердити адресу. Повторимо пошук через 15 секунд.';retry.hidden=false;timer=setTimeout(findServer,15000)}
+ finally{clearTimeout(timeout)}
+}
+retry.onclick=findServer;findServer();
+</script></html>
