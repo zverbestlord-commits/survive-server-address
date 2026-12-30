@@ -2,95 +2,27 @@
 <html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>Виживи, якщо зможеш · Android</title>
 <style>body{margin:0;display:grid;place-items:center;min-height:100svh;background:radial-gradient(ellipse,#45251b,#100d12);color:#f9e7cb;font:18px/1.5 system-ui;text-align:center}main{margin:1em;padding:1.5em;border:2px solid #a77942;border-radius:16px;background:#211619;max-width:26em}h1{font: bold 2em Georgia;color:#ffd78f}a,button{display:inline-block;padding:.7em 1em;background:#f7ce85;color:#251911;font:inherit;font-weight:bold;border:0;border-radius:8px;text-decoration:none}[hidden]{display:none}small{display:block;margin-top:1.4em}</style>
-<main><strong>ANDROID · APK</strong><h1>Виживи, якщо зможеш</h1>
-<p id="msg">Перевіряємо версію…</p><progress style="width:100%;accent-color:#efbd74" id="bar"></progress>
-<p id="size"></p><a id="file" hidden>Зберегти APK</a> <button id="retry" hidden>Продовжити</button>
-<small id="help">Тримай вкладку відкритою. Після обриву повернись за цим посиланням у тому ж браузері.</small></main>
+<main><strong>ANDROID · APK</strong><h1>Виживи, якщо зможеш</h1><p id="msg">Шукаємо сервер гри…</p><a id="file" hidden>Перейти до завантаження</a> <button id="retry" hidden>Повторити</button><small>Якщо Pinggy запитає підтвердження, натисни «Enter site». Відкрий завантажений APK і вибери «Оновити».</small></main>
 <script>
-const $=id=>document.getElementById(id),msg=$('msg'),bar=$('bar'),size=$('size'),file=$('file'),retry=$('retry');
 const bytes=s=>Uint8Array.from(atob(s),v=>v.charCodeAt(0));
-const key=crypto.subtle.importKey('spki',bytes('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAjgoRXSAWww2MBHOqoh1B+fKvIirH/2ZOJl6NkoCl2PossdvE+6sRTD3umUgX6VI+Q92CndDmUwi2RKv+dIhL6nv5Rk/wqzCXnREPyNDZq9O12B5ZIclgNIwAVUC3ofwkrj63Cbu6YgcXq1Fefrw5/kdGSvQl8EMQiR3qvAQkaWduHHzAs6y0HFqMKqxSFdmyUj/drfu05m4ba+a6wP38odaPVRIpg1eFUPBIIjSfmgTNd/ldTmRPaDwXE+mIoVSBXfmUZpughkFahjbyoBBKHg/xGAJ/BIzlPguFlFSzwZRFMWUwqyba8vCXkj4kLnBR2bbd3C2NWgCp3Ay2WVIqYFqTFvB0PrxOqK4bstHbSVXego9O6ovun79FlKrgnfOlkHa6owyZtrnw7fLr+DVmUUcGGnGUa/7LSLsnL4rTi3QHgVIkbE3TlHQIE6lIGt6Wk5mQP3D4FnQV4yNkn3v+dFld/yowYWYtz0yoZxMRkYbkgggwAaECnOZur7TeVkGdAgMBAAE='),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
-async function signed(doc,kind){
- const data=bytes(doc.data);
- if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',await key,bytes(doc.signature),data))throw Error();
- const d=JSON.parse(new TextDecoder().decode(data));
- if(d.kind!==kind)throw Error();
- return d
-}
-async function address(){
- const r=await fetch('https://raw.githubusercontent.com/zverbestlord-commits/survive-server-address/main/address.json?v='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(12000)});
- const {url,issued}=await signed(await r.json(),'survive-address-v1'),age=Date.now()/1000-issued;
- if(!Number.isSafeInteger(issued)||age< -600||age>172800||!/^https:\/\/[a-z0-9-]+\.(free\.pinggy\.net|run\.pinggy-free\.link|trycloudflare\.com)$/.test(url))throw Error();
- return url
-}
-function storage(){
- return new Promise((ok,no)=>{
- const req=indexedDB.open('survive-apk',1);
- req.onupgradeneeded=()=>req.result.createObjectStore('parts');
- req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)
- })
-}
-function data(db,method,...args){
- return new Promise((ok,no)=>{
- const tx=db.transaction('parts',method==='get'?'readonly':'readwrite');
- const req=tx.objectStore('parts')[method](...args);
- tx.oncomplete=()=>ok(req.result);tx.onabort=()=>no(tx.error)
- })
-}
-function receive(ws,n){
- return new Promise((ok,no)=>{
- let timer,offset=0,buf=n?new Uint8Array(n):null;
- function done(value){clearTimeout(timer);ws.onmessage=ws.onerror=ws.onclose=null;value?ok(value):no(Error())}
- function arm(){clearTimeout(timer);timer=setTimeout(()=>done(),25000)}
- arm();ws.onclose=ws.onerror=()=>done();
- ws.onmessage=e=>{
- if(!n)return done(e.data);
- if(!(e.data instanceof ArrayBuffer)||offset+e.data.byteLength>n)return done();
- buf.set(new Uint8Array(e.data),offset);offset+=e.data.byteLength;
- if(offset===n)done(buf);else arm()
- }
- })
-}
-let timer,db,parts=[],digest='';
-async function start(){
- clearTimeout(timer);retry.hidden=true;
- let ws;
+const msg=document.querySelector('#msg'),file=document.querySelector('#file'),retry=document.querySelector('#retry');
+let timer;
+async function findServer(){
+ clearTimeout(timer);retry.hidden=file.hidden=true;
+ const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),10000);
  try{
- db??=await storage();
- ws=new WebSocket((await address()).replace('https:','wss:')+'/android/parts');
- ws.binaryType='arraybuffer';
- const d=await signed(JSON.parse(await receive(ws,0)),'survive-chunks-v1');
- if(d.block!==4194304||d.size<1||d.chunks.length!==Math.ceil(d.size/d.block))throw Error();
- if(digest!==d.sha256){parts=[];digest=d.sha256}
- if(await data(db,'get','id')!==digest){await data(db,'clear');await data(db,'put',digest,'id')}
- bar.max=d.size;
- function show(i){bar.value=Math.min(d.size,i*d.block);size.textContent=Math.floor(bar.value/1048576)+' / '+Math.ceil(d.size/1048576)+' МБ · '+Math.floor(100*bar.value/d.size)+'%'}
- show(parts.length);
- for(let i=parts.length;i<d.chunks.length;i++){
- let blob=await data(db,'get',i);
- msg.textContent=(blob?'Перевіряємо збережене':'Завантажуємо')+' · '+d.version;
- const len=Math.min(d.block,d.size-i*d.block);
- let arr;
- if(blob)arr=await blob.arrayBuffer();
- else{
- if(ws.readyState!==1)throw Error();
- const pending=receive(ws,len);ws.send(String(i));arr=await pending
- }
- const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',arr)),b=>b.toString(16).padStart(2,'0')).join('');
- if(hash!==d.chunks[i]){await data(db,'delete',i);throw Error()}
- if(!blob){blob=new Blob([arr]);await data(db,'put',blob,i)}
- parts.push(blob);show(i+1)
- }
- file.href=URL.createObjectURL(new Blob(parts,{type:'application/vnd.android.package-archive'}));
- file.download='SurviveIfYouCan-'+d.version+'.apk';file.hidden=false;
- msg.textContent='Файл перевірено. Якщо збереження не почалося, натисни кнопку.';
- $('help').textContent='Відкрий збережений APK і вибери «Оновити». Не видаляй гру.';
- file.click()
- }catch(e){
- retry.hidden=false;
- if(e.name==='QuotaExceededError')msg.textContent='Звільни місце на телефоні та натисни «Продовжити».';
- else{msg.textContent='Відновлюємо з’єднання через 10 секунд…';timer=setTimeout(start,10000)}
- }finally{if(ws)ws.close()}
+ const r=await fetch('https://raw.githubusercontent.com/zverbestlord-commits/survive-server-address/main/address.json?v='+Date.now(),{cache:'no-store',signal:ctrl.signal});
+ if(!r.ok)throw Error();
+ const doc=await r.json(),data=bytes(doc.data);
+ const key=await crypto.subtle.importKey('spki',bytes('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAjgoRXSAWww2MBHOqoh1B+fKvIirH/2ZOJl6NkoCl2PossdvE+6sRTD3umUgX6VI+Q92CndDmUwi2RKv+dIhL6nv5Rk/wqzCXnREPyNDZq9O12B5ZIclgNIwAVUC3ofwkrj63Cbu6YgcXq1Fefrw5/kdGSvQl8EMQiR3qvAQkaWduHHzAs6y0HFqMKqxSFdmyUj/drfu05m4ba+a6wP38odaPVRIpg1eFUPBIIjSfmgTNd/ldTmRPaDwXE+mIoVSBXfmUZpughkFahjbyoBBKHg/xGAJ/BIzlPguFlFSzwZRFMWUwqyba8vCXkj4kLnBR2bbd3C2NWgCp3Ay2WVIqYFqTFvB0PrxOqK4bstHbSVXego9O6ovun79FlKrgnfOlkHa6owyZtrnw7fLr+DVmUUcGGnGUa/7LSLsnL4rTi3QHgVIkbE3TlHQIE6lIGt6Wk5mQP3D4FnQV4yNkn3v+dFld/yowYWYtz0yoZxMRkYbkgggwAaECnOZur7TeVkGdAgMBAAE='),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+ if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,bytes(doc.signature),data))throw Error();
+ const {kind,url,issued}=JSON.parse(new TextDecoder().decode(data)),age=Date.now()/1000-issued;
+ if(kind!=='survive-address-v1'||!Number.isSafeInteger(issued)||age< -600||age>172800||!/^https:\/\/[a-z0-9-]+\.(free\.pinggy\.net|run\.pinggy-free\.link|trycloudflare\.com)$/.test(url))throw Error();
+ file.href=url+'/android/get';file.hidden=false;retry.hidden=false;
+ msg.textContent='Відкриваємо завантаження. Якщо воно не почалося, натисни кнопку.';
+ location.replace(file.href);
+ }catch(e){msg.textContent='Не вдалося підтвердити адресу. Повторимо пошук через 15 секунд.';retry.hidden=false;timer=setTimeout(findServer,15000)}
+ finally{clearTimeout(timeout)}
 }
-retry.onclick=start;start()
+retry.onclick=findServer;findServer();
 </script></html>
